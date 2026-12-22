@@ -1,5 +1,30 @@
 # config.py — app configuration from environment variables
 import os
+import secrets
+
+
+def _load_or_create_secret(data_dir, name):
+    # Self-hosted installs need no .env: create the secret once and keep it
+    # in the data volume, so restarts and rebuilds reuse the same value.
+    path = os.path.join(data_dir, name)
+    try:
+        with open(path) as f:
+            value = f.read().strip()
+        if value:
+            return value
+    except FileNotFoundError:
+        pass
+    os.makedirs(data_dir, exist_ok=True)
+    value = secrets.token_hex(32)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        # another process created it first; use theirs
+        with open(path) as f:
+            return f.read().strip()
+    with os.fdopen(fd, 'w') as f:
+        f.write(value)
+    return value
 
 
 class Config:
@@ -25,5 +50,8 @@ class Config:
 
     @classmethod
     def validate(cls):
+        # An env value wins; otherwise use (or create) the one in the data volume
         if not cls.SECRET_KEY:
-            raise ValueError("SECRET_KEY environment variable must be set")
+            cls.SECRET_KEY = _load_or_create_secret(cls.DATA_DIR, 'secret_key')
+        if not cls.SECRET_KEY:
+            raise ValueError("SECRET_KEY could not be loaded or created")

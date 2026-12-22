@@ -173,7 +173,10 @@ def _write_defaults_js():
     lines = ["window.CList = window.CList || {};", "window.CList.defaults = {"]
     lines.append("    // Public application identifiers, not secrets. Other hosts configure their own.")
     lines.append(f"    ORCID_CLIENT_IDS: {json.dumps(orcid_ids)},")
-    lines += [f"    {js_key}: {json.dumps(value)}," for js_key, value in values.items()]
+    # This kvstore's own public address (its JWT issuer), so the paired CList
+    # install can offer it as the default account server without a hardcoded URL.
+    lines.append(f"    KVSTORE: {json.dumps(Config.ISSUER_URL)},")
+    lines +=[f"    {js_key}: {json.dumps(value)}," for js_key, value in values.items()]
     lines.append("};\n")
 
     path = os.path.join(Config.CLIST_STATIC_DIR, "defaults.js")

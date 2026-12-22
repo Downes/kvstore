@@ -77,7 +77,9 @@ Tables: users (id, username, auth_hash, api_token_hash, token_expires), key_valu
 Python 3.11 / Flask / Gunicorn (1 worker).
 
 ## Environment variables (.env)
-- SECRET_KEY  — Flask secret key (required, app refuses to start without it)
+- SECRET_KEY  — Flask secret key. Optional since 2026-12-22: if unset, `Config.validate()`
+                creates a random one once in `$DATA_DIR/secret_key` (mode 600) and reuses it
+                (for self-hosted installs with no .env). The live .env value still wins.
 - CORS_ORIGIN — comma-separated allowed CORS origins (default: https://clist.mooc.ca)
 - DATA_DIR    — path to SQLite DB and key directory (default: /data)
 - ISSUER_URL  — public URL of this kvstore instance, embedded as JWT `iss` claim
@@ -126,6 +128,8 @@ app-wide table; every other table here is per-user (see Database section above).
   of hostname → ORCID public client ID, validated on save; written to defaults.js as an
   object, falling back to the built-in default map if the stored value is invalid).
   CList's Server Status admin entry has no hardcoded URL — it relies on `SERVER_STATUS`.
+  `defaults.js` also gets `KVSTORE` = this instance's `ISSUER_URL` (not an admin setting —
+  it's the instance's own identity; added 2026-12-22 for self-hosted installs).
 - No `GET /public/settings` route — removed. Instead, every successful `PUT
   /admin/settings` triggers `_write_defaults_js()` (an `after_request` hook in app.py,
   since `register_admin_settings_routes` has no save-hook parameter), which regenerates
