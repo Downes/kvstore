@@ -96,8 +96,12 @@ browser-based encrypted services. Users who need stronger guarantees should use 
 
 - API: kvstore.mooc.ca (VPS 158.69.209.43, /srv/apps/kvstore/)
 - Frontend: clist.mooc.ca (same VPS, /srv/www/clist.mooc.ca/)
+- A second instance, kvstore2 (kvstore.downes.ca), builds from this same codebase (see
+  CLAUDE.md's "Two instances share this code") and is subject to the identical security model —
+  it's a separate deployment a user can pick from CList's server dropdown, not a different trust
+  boundary.
 
-Both are controlled by the same operator. Users of the hosted instance trust that operator.
+All are controlled by the same operator. Users of either hosted instance trust that operator.
 
 Both components are open source:
 - kvstore API: https://github.com/Downes/kvstore

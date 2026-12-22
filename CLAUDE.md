@@ -105,6 +105,10 @@ Python 3.11 / Flask / Gunicorn (1 worker).
                 https://localrss.downes.ca, https://pastebin.mooc.ca, etc.). DEFAULT_PROXYP is
                 base URL only — proxyp's own ENABLED/ACCESS_KEY settings (unauthenticated-access
                 gate) live entirely on proxyp's own side, see /srv/apps/proxyp/CLAUDE.md.
+- DEFAULT_PWS (default https://pws.mooc.ca), DEFAULT_SERVER_STATUS (default
+                https://status.mooc.ca) — same idea, written to defaults.js as `PWS` and
+                `SERVER_STATUS` (added 2026-12-22; previously hand-edited into defaults.js,
+                which a restart would have wiped).
 
 ## Admin settings
 Adopted the shared `clist-server-admin` pattern (pinned by commit SHA in
@@ -117,7 +121,11 @@ app-wide table; every other table here is per-user (see Database section above).
   pastebin/survey, disabling kvstore would break login for every CList user, so this
   flag is kept only for App Settings panel consistency), plus one `url` field per remote
   service CList depends on: `DEFAULT_LOCALRSS`, `DEFAULT_PASTEBIN`, `DEFAULT_SURVEY`,
-  `DEFAULT_ANNOTATIONS`, `DEFAULT_COLLAB`, `DEFAULT_DISCUSSIONS`, `DEFAULT_PROXYP`.
+  `DEFAULT_ANNOTATIONS`, `DEFAULT_COLLAB`, `DEFAULT_DISCUSSIONS`, `DEFAULT_PROXYP`,
+  `DEFAULT_PWS`, `DEFAULT_SERVER_STATUS`; plus `ORCID_CLIENT_IDS` (text, a JSON object
+  of hostname → ORCID public client ID, validated on save; written to defaults.js as an
+  object, falling back to the built-in default map if the stored value is invalid).
+  CList's Server Status admin entry has no hardcoded URL — it relies on `SERVER_STATUS`.
 - No `GET /public/settings` route — removed. Instead, every successful `PUT
   /admin/settings` triggers `_write_defaults_js()` (an `after_request` hook in app.py,
   since `register_admin_settings_routes` has no save-hook parameter), which regenerates

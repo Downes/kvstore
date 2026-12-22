@@ -1,5 +1,5 @@
 bcrypt==4.2.1
-clist-server-admin @ https://github.com/Downes/clist-server-admin/archive/55f5319b87fcf4073766a9f5e44d24a9a74cef60.tar.gz
+clist-server-admin @ https://github.com/Downes/clist-server-admin/archive/11b2b50ea19e74ea27fbf1223cd3914b5a8dca56.tar.gz
 cryptography==43.0.3
 Flask==3.0.3
 Flask-Cors==4.0.1

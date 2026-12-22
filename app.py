@@ -31,6 +31,31 @@ def _validate_url(value):
     return None
 
 
+def _validate_orcid_client_ids(value):
+    """ORCID_CLIENT_IDS is a JSON object mapping each CList hostname to its
+    public ORCID client ID; CList picks the entry for location.hostname."""
+    try:
+        parsed = json.loads(value)
+    except (TypeError, ValueError):
+        return "must be a JSON object, e.g. {\"clist.example.org\": \"APP-...\"}"
+    if not isinstance(parsed, dict) or not all(
+        isinstance(k, str) and k and isinstance(v, str) for k, v in parsed.items()
+    ):
+        return "must be a JSON object of hostname -> client ID strings"
+    return None
+
+
+# The stock ORCID client IDs this CList install shipped with in defaults.js
+# (public application identifiers, not secrets). Other installs register
+# their own and replace this from Admin -> KVStore.
+_ORCID_CLIENT_IDS_DEFAULT = json.dumps({
+    "clist.mooc.ca": "APP-NUH7R6B99S9SWU27",
+    "localhost.mooc.ca": "APP-NUH7R6B99S9SWU27",
+    "localhost": "APP-NUH7R6B99S9SWU27",
+    "127.0.0.1": "APP-NUH7R6B99S9SWU27",
+})
+
+
 SETTINGS_SCHEMA = [
     SettingField(
         key="ENABLED", label="Enabled", type="boolean", sensitive=False, validate=None,
@@ -72,6 +97,22 @@ SETTINGS_SCHEMA = [
              "Proxyp has its own separate ENABLED/ACCESS_KEY settings for unauthenticated "
              "access — see /srv/apps/proxyp/CLAUDE.md — unrelated to this base URL.",
     ),
+    SettingField(
+        key="DEFAULT_PWS", label="Default PWS", type="url", sensitive=False, validate=_validate_url,
+        help="Written to the paired CList install's defaults.js (window.CList.defaults.PWS).",
+    ),
+    SettingField(
+        key="DEFAULT_SERVER_STATUS", label="Default Server Status", type="url", sensitive=False, validate=_validate_url,
+        help="Admin-only server monitoring API behind CList's Admin \"Server\" view. Written to "
+             "the paired CList install's defaults.js (window.CList.defaults.SERVER_STATUS).",
+    ),
+    SettingField(
+        key="ORCID_CLIENT_IDS", label="ORCID client IDs (JSON)", type="text", sensitive=False,
+        validate=_validate_orcid_client_ids,
+        help="JSON object mapping each CList hostname to its public ORCID client ID, e.g. "
+             "{\"clist.example.org\": \"APP-...\"}. Public identifiers, not secrets. Written to "
+             "the paired CList install's defaults.js (window.CList.defaults.ORCID_CLIENT_IDS).",
+    ),
 ]
 
 SETTINGS_DEFAULTS = {
@@ -83,6 +124,9 @@ SETTINGS_DEFAULTS = {
     "DEFAULT_COLLAB": os.environ.get("DEFAULT_COLLAB", "https://collab.mooc.ca"),
     "DEFAULT_DISCUSSIONS": os.environ.get("DEFAULT_DISCUSSIONS", "https://discussions.mooc.ca"),
     "DEFAULT_PROXYP": os.environ.get("DEFAULT_PROXYP", "https://proxyp.mooc.ca"),
+    "DEFAULT_PWS": os.environ.get("DEFAULT_PWS", "https://pws.mooc.ca"),
+    "DEFAULT_SERVER_STATUS": os.environ.get("DEFAULT_SERVER_STATUS", "https://status.mooc.ca"),
+    "ORCID_CLIENT_IDS": _ORCID_CLIENT_IDS_DEFAULT,
 }
 
 # Maps each DEFAULT_* setting to its property name in the paired CList
@@ -96,6 +140,8 @@ DEFAULTS_JS_KEYS = {
     "DEFAULT_COLLAB": "COLLAB",
     "DEFAULT_DISCUSSIONS": "DISCUSSIONS",
     "DEFAULT_PROXYP": "PROXYP",
+    "DEFAULT_PWS": "PWS",
+    "DEFAULT_SERVER_STATUS": "SERVER_STATUS",
 }
 
 
@@ -114,10 +160,19 @@ def _write_defaults_js():
             js_key: get_setting(db, setting_key, default=SETTINGS_DEFAULTS[setting_key])
             for setting_key, js_key in DEFAULTS_JS_KEYS.items()
         }
+        orcid_raw = get_setting(db, "ORCID_CLIENT_IDS", default=SETTINGS_DEFAULTS["ORCID_CLIENT_IDS"])
     finally:
         db.close()
 
+    # A stored value was validated on save, but never let a bad one break defaults.js:
+    # fall back to the stock map rather than writing invalid JavaScript.
+    if _validate_orcid_client_ids(orcid_raw):
+        orcid_raw = SETTINGS_DEFAULTS["ORCID_CLIENT_IDS"]
+    orcid_ids = json.loads(orcid_raw)
+
     lines = ["window.CList = window.CList || {};", "window.CList.defaults = {"]
+    lines.append("    // Public application identifiers, not secrets. Other hosts configure their own.")
+    lines.append(f"    ORCID_CLIENT_IDS: {json.dumps(orcid_ids)},")
     lines += [f"    {js_key}: {json.dumps(value)}," for js_key, value in values.items()]
     lines.append("};\n")
 
