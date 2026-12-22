@@ -12,6 +12,7 @@ from routes import routes_bp
 from extensions import limiter
 from clist_server_admin.sqlite import (
     SettingField, init_settings_table, get_setting, register_admin_settings_routes, is_admin,
+    ADMIN_USERNAMES,
 )
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -176,6 +177,9 @@ def _write_defaults_js():
     # This kvstore's own public address (its JWT issuer), so the paired CList
     # install can offer it as the default account server without a hardcoded URL.
     lines.append(f"    KVSTORE: {json.dumps(Config.ISSUER_URL)},")
+    # Who may see App Settings in CList. Display only: every server still
+    # checks its own ADMIN_USERNAMES before accepting a settings change.
+    lines.append(f"    ADMIN_USERNAMES: {json.dumps(sorted(ADMIN_USERNAMES))},")
     lines +=[f"    {js_key}: {json.dumps(value)}," for js_key, value in values.items()]
     lines.append("};\n")
 

@@ -129,7 +129,10 @@ app-wide table; every other table here is per-user (see Database section above).
   object, falling back to the built-in default map if the stored value is invalid).
   CList's Server Status admin entry has no hardcoded URL — it relies on `SERVER_STATUS`.
   `defaults.js` also gets `KVSTORE` = this instance's `ISSUER_URL` (not an admin setting —
-  it's the instance's own identity; added 2026-12-22 for self-hosted installs).
+  it's the instance's own identity; added 2026-12-22 for self-hosted installs), and
+  `ADMIN_USERNAMES` (sorted list from the env var; CList shows its Admin menu entry only to
+  these users, falling back to its built-in `config.adminUsername` if absent — display only,
+  servers still enforce their own list; added 2026-12-22).
 - No `GET /public/settings` route — removed. Instead, every successful `PUT
   /admin/settings` triggers `_write_defaults_js()` (an `after_request` hook in app.py,
   since `register_admin_settings_routes` has no save-hook parameter), which regenerates
