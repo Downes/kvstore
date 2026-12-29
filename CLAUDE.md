@@ -124,7 +124,9 @@ app-wide table; every other table here is per-user (see Database section above).
   flag is kept only for App Settings panel consistency), plus one `url` field per remote
   service CList depends on: `DEFAULT_LOCALRSS`, `DEFAULT_PASTEBIN`, `DEFAULT_SURVEY`,
   `DEFAULT_ANNOTATIONS`, `DEFAULT_COLLAB`, `DEFAULT_DISCUSSIONS`, `DEFAULT_PROXYP`,
-  `DEFAULT_PWS`, `DEFAULT_SERVER_STATUS`; plus `ORCID_CLIENT_IDS` (text, a JSON object
+  `DEFAULT_PWS`, `DEFAULT_SERVER_STATUS` (each may be blank, meaning this server offers no
+  such service — CList's App Settings then omits that app; self-hosted installs start
+  blank, added 2026-12-28); plus `ORCID_CLIENT_IDS` (text, a JSON object
   of hostname → ORCID public client ID, validated on save; written to defaults.js as an
   object, falling back to the built-in default map if the stored value is invalid).
   CList's Server Status admin entry has no hardcoded URL — it relies on `SERVER_STATUS`.

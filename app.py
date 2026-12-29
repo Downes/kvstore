@@ -26,6 +26,9 @@ SETTINGS_DB_PATH = os.path.join(Config.DATA_DIR, "_settings.db")
 
 
 def _validate_url(value):
+    # Blank means this server offers no such service; CList then leaves it out.
+    if value == "":
+        return None
     parsed = urlparse(value)
     if parsed.scheme not in ('http', 'https') or not parsed.netloc:
         return "must be a valid http(s) URL"
