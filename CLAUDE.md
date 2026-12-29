@@ -111,6 +111,10 @@ Python 3.11 / Flask / Gunicorn (1 worker).
                 https://status.mooc.ca) — same idea, written to defaults.js as `PWS` and
                 `SERVER_STATUS` (added 2026-12-22; previously hand-edited into defaults.js,
                 which a restart would have wiped).
+- DEFAULT_LATEX_COMPILE (default https://texcompile.mooc.ca — base URL, CList appends
+                `/compile`), DEFAULT_DISCORD_BRIDGE (default https://discord.mooc.ca) — same
+                idea, written to defaults.js as `LATEX_COMPILE` and `DISCORD_BRIDGE` (added
+                2026-12-29 for the self-hosting installer's all-services phase).
 
 ## Admin settings
 Adopted the shared `clist-server-admin` pattern (pinned by commit SHA in
@@ -124,9 +128,13 @@ app-wide table; every other table here is per-user (see Database section above).
   flag is kept only for App Settings panel consistency), plus one `url` field per remote
   service CList depends on: `DEFAULT_LOCALRSS`, `DEFAULT_PASTEBIN`, `DEFAULT_SURVEY`,
   `DEFAULT_ANNOTATIONS`, `DEFAULT_COLLAB`, `DEFAULT_DISCUSSIONS`, `DEFAULT_PROXYP`,
-  `DEFAULT_PWS`, `DEFAULT_SERVER_STATUS` (each may be blank, meaning this server offers no
-  such service — CList's App Settings then omits that app; self-hosted installs start
-  blank, added 2026-12-28); plus `ORCID_CLIENT_IDS` (text, a JSON object
+  `DEFAULT_PWS`, `DEFAULT_SERVER_STATUS`, `DEFAULT_LATEX_COMPILE`,
+  `DEFAULT_DISCORD_BRIDGE`. A blank *effective* value means this server offers no such
+  service, and CList then hides it — but only an empty `.env` value produces that (an
+  installer leaving a service out). Saving blank in Admin does **not**: the shared
+  package's `get_setting()` treats an empty stored value as unset and falls back to the
+  `.env` default. Deliberate (2026-12-29, Stephen chose the simpler path over making blank
+  an Admin switch); to stop a running service, use that service's own Enabled setting. Plus `ORCID_CLIENT_IDS` (text, a JSON object
   of hostname → ORCID public client ID, validated on save; written to defaults.js as an
   object, falling back to the built-in default map if the stored value is invalid).
   CList's Server Status admin entry has no hardcoded URL — it relies on `SERVER_STATUS`.

@@ -111,6 +111,20 @@ SETTINGS_SCHEMA = [
              "the paired CList install's defaults.js (window.CList.defaults.SERVER_STATUS).",
     ),
     SettingField(
+        key="DEFAULT_LATEX_COMPILE", label="Default LaTeX Compile",
+        type="url", sensitive=False, validate=_validate_url,
+        help="PDF compile service used by CList's LaTeX and Collab "
+             "editors. Written to the paired CList install's "
+             "defaults.js (window.CList.defaults.LATEX_COMPILE).",
+    ),
+    SettingField(
+        key="DEFAULT_DISCORD_BRIDGE", label="Default Discord Bridge",
+        type="url", sensitive=False, validate=_validate_url,
+        help="Bridge CList uses to post to and read from Discord "
+             "channels. Written to the paired CList install's "
+             "defaults.js (window.CList.defaults.DISCORD_BRIDGE).",
+    ),
+    SettingField(
         key="ORCID_CLIENT_IDS", label="ORCID client IDs (JSON)", type="text", sensitive=False,
         validate=_validate_orcid_client_ids,
         help="JSON object mapping each CList hostname to its public ORCID client ID, e.g. "
@@ -130,6 +144,10 @@ SETTINGS_DEFAULTS = {
     "DEFAULT_PROXYP": os.environ.get("DEFAULT_PROXYP", "https://proxyp.mooc.ca"),
     "DEFAULT_PWS": os.environ.get("DEFAULT_PWS", "https://pws.mooc.ca"),
     "DEFAULT_SERVER_STATUS": os.environ.get("DEFAULT_SERVER_STATUS", "https://status.mooc.ca"),
+    "DEFAULT_LATEX_COMPILE": os.environ.get(
+        "DEFAULT_LATEX_COMPILE", "https://texcompile.mooc.ca"),
+    "DEFAULT_DISCORD_BRIDGE": os.environ.get(
+        "DEFAULT_DISCORD_BRIDGE", "https://discord.mooc.ca"),
     "ORCID_CLIENT_IDS": _ORCID_CLIENT_IDS_DEFAULT,
 }
 
@@ -146,6 +164,8 @@ DEFAULTS_JS_KEYS = {
     "DEFAULT_PROXYP": "PROXYP",
     "DEFAULT_PWS": "PWS",
     "DEFAULT_SERVER_STATUS": "SERVER_STATUS",
+    "DEFAULT_LATEX_COMPILE": "LATEX_COMPILE",
+    "DEFAULT_DISCORD_BRIDGE": "DISCORD_BRIDGE",
 }
 
 
