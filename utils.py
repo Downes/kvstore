@@ -2,6 +2,7 @@
 import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlsplit
 
 TOKEN_LIFETIME_DAYS = 365
 
@@ -21,6 +22,26 @@ def hash_token(token):
 def token_expiry():
     """Return expiry datetime for a freshly issued token."""
     return datetime.now(timezone.utc) + timedelta(days=TOKEN_LIFETIME_DAYS)
+
+
+def canonical_origin(value):
+    """Return value if it is already an https origin in canonical form
+    (CList service-authentication spec §4.1): lowercase host, default port
+    omitted, no path, query, fragment, user info or trailing slash.
+    Anything else returns None — values are never repaired, only accepted."""
+    if not isinstance(value, str):
+        return None
+    try:
+        parts = urlsplit(value)
+        port = parts.port
+    except ValueError:
+        return None
+    if parts.scheme != 'https' or not parts.hostname:
+        return None
+    if parts.username or parts.password or parts.path or parts.query or parts.fragment:
+        return None
+    rebuilt = f"https://{parts.hostname}" + (f":{port}" if port and port != 443 else "")
+    return value if value == rebuilt else None
 
 
 def parse_token(raw_token):

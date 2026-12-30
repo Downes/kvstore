@@ -337,6 +337,22 @@ def create_app():
         from jwt_utils import get_jwks
         return jsonify(get_jwks())
 
+    @app.route('/.well-known/oauth-authorization-server')
+    def oauth_metadata():
+        # RFC 8414 issuer metadata (CList service-authentication spec §5.2).
+        # Generated from ISSUER_URL so every endpoint is on the issuer's own origin.
+        from auth import TOKEN_EXCHANGE_GRANT
+        iss = Config.ISSUER_URL
+        return jsonify({
+            'issuer': iss,
+            'token_endpoint': f'{iss}/auth/token',
+            'jwks_uri': f'{iss}/.well-known/jwks.json',
+            'revocation_endpoint': f'{iss}/auth/revoke',
+            'grant_types_supported': [TOKEN_EXCHANGE_GRANT],
+            'token_endpoint_auth_methods_supported': ['none'],
+            'revocation_endpoint_auth_methods_supported': ['none'],
+        })
+
     _init_settings_db()
     _write_defaults_js()  # keep defaults.js in sync with the DB on every start/restart
 

@@ -55,3 +55,10 @@ class Config:
             cls.SECRET_KEY = _load_or_create_secret(cls.DATA_DIR, 'secret_key')
         if not cls.SECRET_KEY:
             raise ValueError("SECRET_KEY could not be loaded or created")
+        # ISSUER_URL becomes every token's iss and every metadata endpoint, so
+        # it must already be a canonical origin; fail at startup, not per token.
+        from utils import canonical_origin
+        if canonical_origin(cls.ISSUER_URL) is None:
+            raise ValueError(
+                f"ISSUER_URL must be a canonical https origin such as "
+                f"https://kvstore.example.org (got {cls.ISSUER_URL!r})")

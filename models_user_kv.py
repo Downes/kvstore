@@ -15,6 +15,14 @@ class User(Base):
     did_document = Column(Text, nullable=True)
 
 
+class RevokedToken(Base):
+    # Session JWTs revoked before they expire (CList service-authentication
+    # spec §10.4). Rows past their expiry are purged on the next revocation.
+    __tablename__ = 'revoked_tokens'
+    token_hash = Column(String(64), primary_key=True)  # sha256 hex of the JWT
+    expires = Column(DateTime, nullable=False)         # naive UTC
+
+
 class KeyValue(Base):
     __tablename__ = 'key_values'
     id = Column(Integer, primary_key=True)

@@ -65,13 +65,34 @@ header. Only one key exists today — see /srv/TODO.md "kvstore JWT
 signing-key rotation" for what's needed to support rotation. Private key
 persisted to `/data/jwk_private.pem`.
 
+## Service tokens (CList service-authentication spec, added 2026-12-30)
+Spec: /srv/www/clist.mooc.ca/docs/service-authentication.md. Progress:
+/srv/shared/clist-private/service-auth-implementation-plan.md.
+- `GET /.well-known/oauth-authorization-server` — RFC 8414 metadata built from
+  `ISSUER_URL`, which must be a canonical https origin or startup fails.
+- `POST /auth/token` — RFC 8693 token exchange: a live session JWT plus exactly one
+  `resource` (a service's canonical origin, not this issuer) gives a 600-second
+  ES256 service token (`typ` `at+jwt`, single-string `aud`, `jti`, `client_id`).
+  Rate limits: 30/min per user, 60/min per address.
+- `POST /auth/revoke` — RFC 7009. Session JWTs are revoked by SHA-256 hash in the
+  per-user `revoked_tokens` table until they expire; legacy opaque tokens by
+  clearing their stored hash. Service tokens get `unsupported_token_type`.
+- `verify_jwt()` refuses service tokens and revoked session tokens, so every issuer
+  route (KV, /auth/verify, /auth/did, admin settings) accepts only live session tokens.
+  Services verifying session JWTs locally via JWKS don't see revocation.
+- Login and token responses carry `Cache-Control: no-store`.
+- Session lifetime is still 30 days; the spec's 24 h idle / 7-day cap is deferred.
+- Tests: `tests/test_issuer.py` (unittest), run in a throwaway container — see the
+  file header for the command. Never point `DATA_DIR` at the live volume.
+
 ## KV values
 All values are AES-GCM encrypted client-side with encKey before being sent.
 Server stores and returns opaque ciphertext blobs.
 
 ## Database
 Per-user SQLite files in /data/{username}.db (Docker volume kvstore_data).
-Tables: users (id, username, auth_hash, api_token_hash, token_expires), key_values (id, key, value).
+Tables: users (id, username, auth_hash, api_token_hash, token_expires, did_document),
+key_values (id, key, value), revoked_tokens (token_hash, expires).
 
 ## Language & Runtime
 Python 3.11 / Flask / Gunicorn (1 worker).

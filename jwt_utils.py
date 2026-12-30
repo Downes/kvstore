@@ -2,6 +2,8 @@
 import base64
 import hashlib
 import os
+import secrets
+import time
 from datetime import datetime, timedelta, timezone
 
 import jwt
@@ -11,6 +13,7 @@ from cryptography.hazmat.primitives.serialization import (
 )
 
 JWT_LIFETIME_DAYS = 30
+SERVICE_TOKEN_LIFETIME = 600  # seconds (CList service-authentication spec §6.3)
 
 
 def _key_path():
@@ -93,10 +96,84 @@ def is_jwt(token: str) -> bool:
     return token.count('.') == 2
 
 
-def verify_jwt(token: str) -> str | None:
-    """Verify a JWT issued by this server. Returns username (sub claim) or None if invalid."""
+def issue_service_token(username: str, issuer_url: str, audience: str,
+                        client_id: str) -> tuple:
+    """Issue a service token for exactly one service (CList
+    service-authentication spec §6.3). Returns (token_string, lifetime_seconds).
+    The at+jwt type and the aud claim keep it from ever passing as a session
+    token, here or at services still verifying session JWTs."""
+    now = int(time.time())
+    token = jwt.encode(
+        {'iss': issuer_url, 'sub': username, 'aud': audience,
+         'iat': now, 'exp': now + SERVICE_TOKEN_LIFETIME,
+         'jti': secrets.token_urlsafe(16), 'client_id': client_id},
+        _private_key,
+        algorithm='ES256',
+        headers={'kid': _kid, 'typ': 'at+jwt'},
+    )
+    return token, SERVICE_TOKEN_LIFETIME
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _is_revoked(username: str, token: str) -> bool:
+    from db_utils import get_user_session
+    from models_user_kv import RevokedToken
+    session = get_user_session(username)
     try:
+        return session.get(RevokedToken, _token_hash(token)) is not None
+    finally:
+        session.close()
+
+
+def verify_jwt(token: str) -> str | None:
+    """Verify a session JWT issued by this server. Returns username (sub claim)
+    or None if invalid. Service tokens and revoked session tokens are refused,
+    so every issuer route accepts only live session tokens (CList
+    service-authentication spec §6.5, §10.4)."""
+    try:
+        if jwt.get_unverified_header(token).get('typ') == 'at+jwt':
+            return None
         payload = jwt.decode(token, _public_key, algorithms=['ES256'])
-        return payload.get('sub')
     except jwt.PyJWTError:
         return None
+    username = payload.get('sub')
+    if 'aud' in payload or not username:
+        return None
+    return None if _is_revoked(username, token) else username
+
+
+def revoke_session_jwt(token: str) -> str:
+    """Revoke a session JWT issued by this server until it would have expired.
+    Returns 'revoked', 'service' (a service token, which cannot be revoked and
+    expires on its own) or 'invalid' (bad signature, or already expired so
+    there is nothing left to revoke)."""
+    try:
+        header = jwt.get_unverified_header(token)
+        payload = jwt.decode(token, _public_key, algorithms=['ES256'],
+                             options={'verify_exp': False, 'verify_aud': False})
+    except jwt.PyJWTError:
+        return 'invalid'
+    if header.get('typ') == 'at+jwt' or 'aud' in payload:
+        return 'service'
+    username, exp = payload.get('sub'), payload.get('exp')
+    if not username or not isinstance(exp, (int, float)) or exp <= time.time():
+        return 'invalid'
+
+    from db_utils import get_user_session
+    from models_user_kv import RevokedToken
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    session = get_user_session(username)
+    try:
+        # drop entries whose tokens have expired anyway, then record this one
+        session.query(RevokedToken).filter(RevokedToken.expires < now).delete()
+        session.merge(RevokedToken(
+            token_hash=_token_hash(token),
+            expires=datetime.fromtimestamp(exp, timezone.utc).replace(tzinfo=None),
+        ))
+        session.commit()
+    finally:
+        session.close()
+    return 'revoked'

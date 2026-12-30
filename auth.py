@@ -6,12 +6,17 @@ import bcrypt
 import logging
 from datetime import datetime
 from flask import Blueprint, request, jsonify
-from db_utils import get_user_session
+from flask_limiter.util import get_remote_address
+from db_utils import get_user_session, user_db_exists
 from models_user_kv import User
-from utils import generate_opaque_token, hash_token, parse_token, token_expiry
-from jwt_utils import is_jwt, issue_jwt, verify_jwt
+from utils import generate_opaque_token, hash_token, parse_token, token_expiry, canonical_origin
+from jwt_utils import is_jwt, issue_jwt, verify_jwt, issue_service_token, revoke_session_jwt
 from config import Config
 from extensions import limiter
+
+TOKEN_EXCHANGE_GRANT = 'urn:ietf:params:oauth:grant-type:token-exchange'
+ACCESS_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:access_token'
+_CLIENT_ID_RE = re.compile(r'^[A-Za-z0-9._:-]{1,64}$')
 
 auth_bp = Blueprint('auth', __name__)
 log = logging.getLogger(__name__)
@@ -117,13 +122,129 @@ def login():
 
         log.info("Login successful: %s", username)
         token, expires = issue_jwt(username, Config.ISSUER_URL)
-        return jsonify({
+        response = jsonify({
             'token': token,
             'username': username,
             'expires': expires.isoformat(),
-        }), 200
+        })
+        # responses carrying a credential must never be cached (spec §6.2)
+        response.headers['Cache-Control'] = 'no-store'
+        return response, 200
     finally:
         session.close()
+
+
+def _oauth_response(body, status=200):
+    """JSON response for the OAuth endpoints; never cacheable (spec §6.2)."""
+    response = jsonify(body)
+    response.status_code = status
+    response.headers['Cache-Control'] = 'no-store'
+    return response
+
+
+def _oauth_error(code, description):
+    # RFC 6749 §5.2 error shape, shared by token exchange and revocation
+    return _oauth_response({'error': code, 'error_description': description}, 400)
+
+
+def _token_exchange_rate_key():
+    """Rate-limit token exchange per user (spec §6.1). Requests without a
+    valid session token fall back to the client address, so a forged token
+    can't spend someone else's allowance."""
+    username = verify_jwt(request.form.get('subject_token', ''))
+    return f'user:{username}' if username else get_remote_address()
+
+
+@auth_bp.route("/token", methods=["POST"])
+@limiter.limit("60 per minute")
+@limiter.limit("30 per minute", key_func=_token_exchange_rate_key)
+def token_exchange():
+    """
+    Exchange a session token for a service token naming one service
+    (OAuth 2.0 Token Exchange, RFC 8693, with an RFC 8707 resource).
+    See CList docs/service-authentication.md §6.1–6.3.
+    """
+    form = request.form
+    # RFC 6749: request parameters must not be repeated; resource is counted below
+    for key in form:
+        if key != 'resource' and len(form.getlist(key)) > 1:
+            return _oauth_error('invalid_request', f'{key} given more than once')
+
+    if form.get('grant_type') != TOKEN_EXCHANGE_GRANT:
+        return _oauth_error('unsupported_grant_type', 'only token exchange is supported')
+    if form.get('subject_token_type') != ACCESS_TOKEN_TYPE:
+        return _oauth_error('invalid_request', 'subject_token_type must be access_token')
+    if form.get('requested_token_type', ACCESS_TOKEN_TYPE) != ACCESS_TOKEN_TYPE:
+        return _oauth_error('invalid_request', 'requested_token_type must be access_token')
+    for unsupported in ('audience', 'actor_token', 'actor_token_type', 'scope'):
+        if unsupported in form:
+            return _oauth_error('invalid_request', f'{unsupported} is not supported')
+
+    client_id = form.get('client_id', '')
+    if not _CLIENT_ID_RE.match(client_id):
+        return _oauth_error('invalid_request', 'client_id is required')
+
+    # exactly one service per token, named by its canonical origin
+    resources = form.getlist('resource')
+    if len(resources) != 1:
+        return _oauth_error('invalid_target', 'exactly one resource is required')
+    resource = resources[0]
+    if canonical_origin(resource) is None:
+        return _oauth_error('invalid_target', 'resource must be a canonical https origin')
+    if resource == Config.ISSUER_URL:
+        return _oauth_error('invalid_target', 'resource must not be this issuer')
+
+    # verify_jwt accepts only live session tokens: no service tokens (no
+    # chaining), nothing revoked or expired
+    username = verify_jwt(form.get('subject_token', ''))
+    if not username:
+        return _oauth_error('invalid_request', 'subject_token is not a valid session token')
+
+    token, lifetime = issue_service_token(username, Config.ISSUER_URL, resource, client_id)
+    log.info("Service token issued: user=%s aud=%s client_id=%s", username, resource, client_id)
+    return _oauth_response({
+        'access_token': token,
+        'issued_token_type': ACCESS_TOKEN_TYPE,
+        'token_type': 'Bearer',
+        'expires_in': lifetime,
+    })
+
+
+@auth_bp.route("/revoke", methods=["POST"])
+@limiter.limit("30 per minute")
+def revoke():
+    """
+    Revoke a session token (OAuth 2.0 Token Revocation, RFC 7009), used by
+    CList on logout. See CList docs/service-authentication.md §10.4.
+    Unknown or invalid tokens still get 200, as RFC 7009 requires.
+    """
+    token = request.form.get('token', '')
+    if not token:
+        return _oauth_error('invalid_request', 'token is required')
+
+    if is_jwt(token):
+        outcome = revoke_session_jwt(token)
+        if outcome == 'service':
+            return _oauth_error('unsupported_token_type',
+                                'service tokens expire on their own and cannot be revoked')
+        if outcome == 'revoked':
+            log.info("Session token revoked")
+        return _oauth_response({})
+
+    # legacy opaque token: clear its stored hash, as /auth/logout does
+    username, raw_token = parse_token(token)
+    if username and user_db_exists(username):
+        session = get_user_session(username)
+        try:
+            user = session.query(User).filter_by(username=username).first()
+            if user and user.api_token_hash == hash_token(raw_token):
+                user.api_token_hash = None
+                user.token_expires = None
+                session.commit()
+                log.info("Opaque token revoked for %s", username)
+        finally:
+            session.close()
+    return _oauth_response({})
 
 
 @auth_bp.route("/logout", methods=["POST"])
