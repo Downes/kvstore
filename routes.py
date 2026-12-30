@@ -2,6 +2,7 @@
 import os
 import json
 import time
+import base64
 import logging
 from datetime import datetime
 from flask import Blueprint, request, jsonify, Response, render_template
@@ -208,6 +209,29 @@ def manage_discussions():
 # DID DOCUMENT
 # ------------------------------------------------------------------------------
 
+_BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+
+
+def _ed25519_multibase(jwk_x):
+    """Express an Ed25519 public key (JWK `x`) as a Multikey publicKeyMultibase.
+
+    The value is 'z' + base58btc(0xed 0x01 || 32-byte key), the same string as
+    the did:key suffix. Derived from the stored JWK rather than the stored
+    didKey, because PUT /auth/did does not check that the two match, and the
+    JWK is what has always been published as this method's key.
+    """
+    raw = base64.urlsafe_b64decode(jwk_x + '=' * (-len(jwk_x) % 4))
+    data = b'\xed\x01' + raw
+    # base58btc: big-integer conversion, with one '1' per leading zero byte
+    num = int.from_bytes(data, 'big')
+    out = ''
+    while num:
+        num, rem = divmod(num, 58)
+        out = _BASE58_ALPHABET[rem] + out
+    pad = len(data) - len(data.lstrip(b'\x00'))
+    return 'z' + '1' * pad + out
+
+
 @routes_bp.route('/users/<username>/did.json', methods=['GET'])
 def get_did_document(username):
     """Public DID document endpoint. Resolves did:web:...:users:<username>."""
@@ -236,15 +260,17 @@ def get_did_document(username):
     doc = {
         '@context': [
             'https://www.w3.org/ns/did/v1',
-            'https://w3id.org/security/suites/jws-2020/v1',
+            'https://www.w3.org/ns/cid/v1',
         ],
         'id': did_web,
         'alsoKnownAs': [profile['didKey']] + profile.get('alsoKnownAs', []),
+        # Multikey form (service-authentication spec section 7.5); CList reads
+        # this and the older JsonWebKey2020 form alike
         'verificationMethod': [{
             'id': key_id,
-            'type': 'JsonWebKey2020',
+            'type': 'Multikey',
             'controller': did_web,
-            'publicKeyJwk': profile['publicKeyJwk'],
+            'publicKeyMultibase': _ed25519_multibase(profile['publicKeyJwk']['x']),
         }],
         'authentication': [key_id],
         'assertionMethod': [key_id],
