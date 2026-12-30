@@ -115,6 +115,10 @@ Python 3.11 / Flask / Gunicorn (1 worker).
                 `/compile`), DEFAULT_DISCORD_BRIDGE (default https://discord.mooc.ca) — same
                 idea, written to defaults.js as `LATEX_COMPILE` and `DISCORD_BRIDGE` (added
                 2026-12-29 for the self-hosting installer's all-services phase).
+- DISCUSSIONS_PARTICIPANT_LEASES (default `true`) — fallback for the matching boolean
+                admin setting, written to defaults.js as a real JS boolean (added 2026-12-30;
+                previously hand-edited into defaults.js by the PWS work, which the next
+                Admin save or container start would have wiped).
 
 ## Admin settings
 Adopted the shared `clist-server-admin` pattern (pinned by commit SHA in
@@ -137,6 +141,10 @@ app-wide table; every other table here is per-user (see Database section above).
   an Admin switch); to stop a running service, use that service's own Enabled setting. Plus `ORCID_CLIENT_IDS` (text, a JSON object
   of hostname → ORCID public client ID, validated on save; written to defaults.js as an
   object, falling back to the built-in default map if the stored value is invalid).
+  Plus `DISCUSSIONS_PARTICIPANT_LEASES` (boolean switch, default on): on, CList Chat uses
+  the Discussions participant-lease routes (`/api/discussions/p2p` + lease refresh); off,
+  the older heartbeat and `/api/discussions`. Written to defaults.js as `true`/`false`
+  (only the stored string `"false"` means off, as with every boolean admin setting).
   CList's Server Status admin entry has no hardcoded URL — it relies on `SERVER_STATUS`.
   `defaults.js` also gets `KVSTORE` = this instance's `ISSUER_URL` (not an admin setting —
   it's the instance's own identity; added 2026-12-22 for self-hosted installs), and
@@ -151,6 +159,10 @@ app-wide table; every other table here is per-user (see Database section above).
   once on every container start, so the file stays in sync with the DB across restarts.
   CList reads `window.CList.defaults.*` from that file directly — no API call, no CORS
   concern, works even for `file://` local installs.
+- **Never hand-edit `defaults.js`.** `_write_defaults_js()` rewrites the whole file on every
+  container start and every Admin save, so a hand-added line is silently lost. The generated
+  file opens with a comment saying so (added 2026-12-30). To add a value, add it to
+  `SETTINGS_SCHEMA`/`SETTINGS_DEFAULTS` and write it in `_write_defaults_js()`.
 - Consumed by CList's `js/kvstore.js` (`ADMIN_SETTINGS_APPS`), which the "KVStore" entry
   (and five others, one per service) edits via the App Settings panel.
 - See /srv/www/clist.mooc.ca/defaults.js and its CLAUDE.md for the CList side of this.

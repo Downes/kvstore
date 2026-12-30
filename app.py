@@ -96,6 +96,18 @@ SETTINGS_SCHEMA = [
         help="Written to the paired CList install's defaults.js (window.CList.defaults.DISCUSSIONS).",
     ),
     SettingField(
+        key="DISCUSSIONS_PARTICIPANT_LEASES",
+        label="Discussions participant leases",
+        type="boolean", sensitive=False, validate=None,
+        help="On: CList Chat uses the newer Discussions "
+             "participant-lease routes (/api/discussions/p2p, "
+             "lease refresh). Off: the older heartbeat and "
+             "/api/discussions route. Turn off only if the "
+             "Discussions server is older than lease support "
+             "(Discussions 0bdb485). Written to defaults.js "
+             "(window.CList.defaults.DISCUSSIONS_PARTICIPANT_LEASES).",
+    ),
+    SettingField(
         key="DEFAULT_PROXYP", label="Default Proxyp", type="url", sensitive=False, validate=_validate_url,
         help="Written to the paired CList install's defaults.js (window.CList.defaults.PROXYP). "
              "Proxyp has its own separate ENABLED/ACCESS_KEY settings for unauthenticated "
@@ -141,6 +153,8 @@ SETTINGS_DEFAULTS = {
     "DEFAULT_ANNOTATIONS": os.environ.get("DEFAULT_ANNOTATIONS", "https://annotations.mooc.ca"),
     "DEFAULT_COLLAB": os.environ.get("DEFAULT_COLLAB", "https://collab.mooc.ca"),
     "DEFAULT_DISCUSSIONS": os.environ.get("DEFAULT_DISCUSSIONS", "https://discussions.mooc.ca"),
+    "DISCUSSIONS_PARTICIPANT_LEASES": os.environ.get(
+        "DISCUSSIONS_PARTICIPANT_LEASES", "true"),
     "DEFAULT_PROXYP": os.environ.get("DEFAULT_PROXYP", "https://proxyp.mooc.ca"),
     "DEFAULT_PWS": os.environ.get("DEFAULT_PWS", "https://pws.mooc.ca"),
     "DEFAULT_SERVER_STATUS": os.environ.get("DEFAULT_SERVER_STATUS", "https://status.mooc.ca"),
@@ -185,6 +199,9 @@ def _write_defaults_js():
             for setting_key, js_key in DEFAULTS_JS_KEYS.items()
         }
         orcid_raw = get_setting(db, "ORCID_CLIENT_IDS", default=SETTINGS_DEFAULTS["ORCID_CLIENT_IDS"])
+        leases_raw = get_setting(
+            db, "DISCUSSIONS_PARTICIPANT_LEASES",
+            default=SETTINGS_DEFAULTS["DISCUSSIONS_PARTICIPANT_LEASES"])
     finally:
         db.close()
 
@@ -194,7 +211,26 @@ def _write_defaults_js():
         orcid_raw = SETTINGS_DEFAULTS["ORCID_CLIENT_IDS"]
     orcid_ids = json.loads(orcid_raw)
 
-    lines = ["window.CList = window.CList || {};", "window.CList.defaults = {"]
+    # Chat switches between the newer participant-lease routes
+    # and the older heartbeat on this flag; "false" means off,
+    # matching how every other boolean admin setting is read.
+    # Written as a real JS boolean because CList checks === true.
+    leases_on = leases_raw != "false"
+
+    # Warn anyone (human or AI) who opens defaults.js that hand edits
+    # are lost: the header has to come from here, since this function
+    # rewrites the whole file.
+    lines = [
+        "// GENERATED FILE: DO NOT EDIT BY HAND (people or AI assistants).",
+        "// kvstore rewrites this whole file on every container start and",
+        "// every save in Admin -> KVStore, so any line added here directly",
+        "// is silently lost. To add or change a value: add a setting to",
+        "// SETTINGS_SCHEMA / SETTINGS_DEFAULTS and write it in",
+        "// _write_defaults_js() in kvstore's app.py",
+        "// (/srv/apps/kvstore/app.py, github.com/Downes/kvstore).",
+        "window.CList = window.CList || {};",
+        "window.CList.defaults = {",
+    ]
     lines.append("    // Public application identifiers, not secrets. Other hosts configure their own.")
     lines.append(f"    ORCID_CLIENT_IDS: {json.dumps(orcid_ids)},")
     # This kvstore's own public address (its JWT issuer), so the paired CList
@@ -204,6 +240,8 @@ def _write_defaults_js():
     # checks its own ADMIN_USERNAMES before accepting a settings change.
     lines.append(f"    ADMIN_USERNAMES: {json.dumps(sorted(ADMIN_USERNAMES))},")
     lines +=[f"    {js_key}: {json.dumps(value)}," for js_key, value in values.items()]
+    lines.append(
+        f"    DISCUSSIONS_PARTICIPANT_LEASES: {json.dumps(leases_on)},")
     lines.append("};\n")
 
     path = os.path.join(Config.CLIST_STATIC_DIR, "defaults.js")
