@@ -174,6 +174,10 @@ out of the image; `.env` reaches the container only via compose `env_file`.
                 admin setting, written to defaults.js as a real JS boolean (added 2026-12-30;
                 previously hand-edited into defaults.js by the PWS work, which the next
                 Admin save or container start would have wiped).
+- SUGGESTED_HOSTS (default `https://kvstore.mooc.ca,https://kvstore.downes.ca,https://kvstore.fallacies.ca`)
+                — fallback for the matching admin setting (added 2026-12-31, stage 4 H5): the
+                hosts CList's Admin "Host agreements" panel suggests asking. Written to
+                defaults.js as a JSON array; CList hides this host itself.
 
 ## Admin settings
 Adopted the shared `clist-server-admin` pattern (pinned by commit SHA in
@@ -200,6 +204,9 @@ app-wide table; every other table here is per-user (see Database section above).
   the Discussions participant-lease routes (`/api/discussions/p2p` + lease refresh); off,
   the older heartbeat and `/api/discussions`. Written to defaults.js as `true`/`false`
   (only the stored string `"false"` means off, as with every boolean admin setting).
+  Plus `SUGGESTED_HOSTS` (text, comma-separated canonical https origins, at most 20,
+  validated on save; written to defaults.js as an array, or `[]` if the stored value is
+  invalid). Suggestions only — nothing is sent to a host until an admin asks.
   CList's Server Status admin entry has no hardcoded URL — it relies on `SERVER_STATUS`.
   `defaults.js` also gets `KVSTORE` = this instance's `ISSUER_URL` (not an admin setting —
   it's the instance's own identity; added 2026-12-22 for self-hosted installs), and

@@ -11,6 +11,7 @@ from config import Config
 from auth import auth_bp
 from routes import routes_bp
 from extensions import limiter
+from utils import canonical_origin
 from clist_server_admin.sqlite import (
     SettingField, init_settings_table, get_setting, register_admin_settings_routes, is_admin,
     ADMIN_USERNAMES,
@@ -55,6 +56,29 @@ def _validate_host_name(value):
     if len(value) > 100:
         return "must be at most 100 characters"
     return None
+
+
+# Hosts the Admin "Host agreements" panel suggests asking (draft
+# docs/host-agreements.md §5.3.6): several, so no one host becomes central.
+_SUGGESTED_HOSTS_DEFAULT = ("https://kvstore.mooc.ca,https://kvstore.downes.ca,"
+                            "https://kvstore.fallacies.ca")
+_SUGGESTED_HOSTS_MAX = 20
+
+
+def _parse_suggested_hosts(value):
+    """Splits the comma-separated SUGGESTED_HOSTS setting into a list of
+    origins; returns (hosts, error). Blank means no suggestions."""
+    hosts = [h.strip() for h in (value or "").split(",") if h.strip()]
+    if len(hosts) > _SUGGESTED_HOSTS_MAX:
+        return [], f"must list at most {_SUGGESTED_HOSTS_MAX} hosts"
+    for host in hosts:
+        if canonical_origin(host) != host:
+            return [], f"{host!r} must be a plain https address, e.g. https://kvstore.example.org"
+    return hosts, None
+
+
+def _validate_suggested_hosts(value):
+    return _parse_suggested_hosts(value)[1]
 
 
 # The stock ORCID client IDs this CList install shipped with in defaults.js
@@ -151,6 +175,15 @@ SETTINGS_SCHEMA = [
              "(/.well-known/clist-service.json). Blank uses this server's hostname.",
     ),
     SettingField(
+        key="SUGGESTED_HOSTS", label="Suggested hosts", type="text", sensitive=False,
+        validate=_validate_suggested_hosts,
+        help="Comma-separated kvstore addresses (e.g. https://kvstore.example.org) "
+             "that Admin -> Host agreements suggests asking for an agreement. "
+             "Suggestions only: nothing is sent until an admin asks. This host "
+             "itself is never shown. Written to the paired CList install's "
+             "defaults.js (window.CList.defaults.SUGGESTED_HOSTS).",
+    ),
+    SettingField(
         key="ORCID_CLIENT_IDS", label="ORCID client IDs (JSON)", type="text", sensitive=False,
         validate=_validate_orcid_client_ids,
         help="JSON object mapping each CList hostname to its public ORCID client ID, e.g. "
@@ -177,6 +210,7 @@ SETTINGS_DEFAULTS = {
     "DEFAULT_DISCORD_BRIDGE": os.environ.get(
         "DEFAULT_DISCORD_BRIDGE", "https://discord.mooc.ca"),
     "HOST_NAME": os.environ.get("HOST_NAME", ""),
+    "SUGGESTED_HOSTS": os.environ.get("SUGGESTED_HOSTS", _SUGGESTED_HOSTS_DEFAULT),
     "ORCID_CLIENT_IDS": _ORCID_CLIENT_IDS_DEFAULT,
 }
 
@@ -231,6 +265,8 @@ def _write_defaults_js():
         leases_raw = get_setting(
             db, "DISCUSSIONS_PARTICIPANT_LEASES",
             default=SETTINGS_DEFAULTS["DISCUSSIONS_PARTICIPANT_LEASES"])
+        suggested_raw = get_setting(
+            db, "SUGGESTED_HOSTS", default=SETTINGS_DEFAULTS["SUGGESTED_HOSTS"])
     finally:
         db.close()
 
@@ -245,6 +281,10 @@ def _write_defaults_js():
     # matching how every other boolean admin setting is read.
     # Written as a real JS boolean because CList checks === true.
     leases_on = leases_raw != "false"
+
+    # A bad value (e.g. a malformed SUGGESTED_HOSTS in .env, which skips
+    # validation) means no suggestions rather than a broken defaults.js.
+    suggested_hosts = _parse_suggested_hosts(suggested_raw)[0]
 
     # Warn anyone (human or AI) who opens defaults.js that hand edits
     # are lost: the header has to come from here, since this function
@@ -271,6 +311,7 @@ def _write_defaults_js():
     lines +=[f"    {js_key}: {json.dumps(value)}," for js_key, value in values.items()]
     lines.append(
         f"    DISCUSSIONS_PARTICIPANT_LEASES: {json.dumps(leases_on)},")
+    lines.append(f"    SUGGESTED_HOSTS: {json.dumps(suggested_hosts)},")
     lines.append("};\n")
 
     path = os.path.join(Config.CLIST_STATIC_DIR, "defaults.js")
