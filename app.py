@@ -6,6 +6,7 @@ import sqlite3
 from datetime import datetime
 from urllib.parse import urlparse
 from flask import Flask, request, jsonify, g
+from werkzeug.middleware.proxy_fix import ProxyFix
 from config import Config
 from auth import auth_bp
 from routes import routes_bp
@@ -46,6 +47,13 @@ def _validate_orcid_client_ids(value):
         isinstance(k, str) and k and isinstance(v, str) for k, v in parsed.items()
     ):
         return "must be a JSON object of hostname -> client ID strings"
+    return None
+
+
+def _validate_host_name(value):
+    # Same bound as clist-host-agreements.schema.json's name; blank means hostname.
+    if len(value) > 100:
+        return "must be at most 100 characters"
     return None
 
 
@@ -137,6 +145,12 @@ SETTINGS_SCHEMA = [
              "defaults.js (window.CList.defaults.DISCORD_BRIDGE).",
     ),
     SettingField(
+        key="HOST_NAME", label="Host name", type="text", sensitive=False,
+        validate=_validate_host_name,
+        help="Display name other CList hosts see for this host in host agreements "
+             "(/.well-known/clist-service.json). Blank uses this server's hostname.",
+    ),
+    SettingField(
         key="ORCID_CLIENT_IDS", label="ORCID client IDs (JSON)", type="text", sensitive=False,
         validate=_validate_orcid_client_ids,
         help="JSON object mapping each CList hostname to its public ORCID client ID, e.g. "
@@ -162,7 +176,22 @@ SETTINGS_DEFAULTS = {
         "DEFAULT_LATEX_COMPILE", "https://texcompile.mooc.ca"),
     "DEFAULT_DISCORD_BRIDGE": os.environ.get(
         "DEFAULT_DISCORD_BRIDGE", "https://discord.mooc.ca"),
+    "HOST_NAME": os.environ.get("HOST_NAME", ""),
     "ORCID_CLIENT_IDS": _ORCID_CLIENT_IDS_DEFAULT,
+}
+
+# This host's own services as listed in its host-agreements document (draft
+# docs/host-agreements.md §5.3.1): each DEFAULT_* setting and the CList account
+# type that uses it. Proxyp, Server Status, LaTeX Compile and Discord Bridge have
+# no account type of their own, so they are not offered to other hosts' users.
+HOST_SERVICE_TYPES = {
+    "DEFAULT_PASTEBIN": "CListBin",
+    "DEFAULT_SURVEY": "Survey",
+    "DEFAULT_ANNOTATIONS": "Annotate",
+    "DEFAULT_COLLAB": "Collab",
+    "DEFAULT_DISCUSSIONS": "Discussions",
+    "DEFAULT_LOCALRSS": "LOCALRSS",
+    "DEFAULT_PWS": "PWS",
 }
 
 # Maps each DEFAULT_* setting to its property name in the paired CList
@@ -304,11 +333,40 @@ def _verify_admin_token():
     return username, None
 
 
+def _host_settings():
+    """(name, services) for this host's host-agreements document, from the same
+    admin settings that write defaults.js. Blank or non-https URLs are left out,
+    since another host's users could not reach them as services anyway."""
+    from host_agreements import _origin_of
+    db = sqlite3.connect(SETTINGS_DB_PATH)
+    db.row_factory = sqlite3.Row
+    try:
+        name = get_setting(db, "HOST_NAME", default=SETTINGS_DEFAULTS["HOST_NAME"])
+        urls = {key: get_setting(db, key, default=SETTINGS_DEFAULTS[key])
+                for key in HOST_SERVICE_TYPES}
+    finally:
+        db.close()
+    services = []
+    for key, account_type in HOST_SERVICE_TYPES.items():
+        origin = _origin_of(urls[key]) if urls[key] else None
+        if origin and {"origin": origin, "type": account_type} not in services:
+            services.append({"origin": origin, "type": account_type})
+    if not name or len(name) > 100:
+        name = urlparse(Config.ISSUER_URL).hostname
+    return name, services
+
+
 def create_app():
     Config.validate()
 
     app = Flask(__name__)
     app.config['SECRET_KEY'] = Config.SECRET_KEY
+
+    # Every request arrives through Caddy, so remote_addr is Caddy's container
+    # address and every per-address rate limit was one shared limit. Caddy
+    # (no trusted_proxies configured) discards any X-Forwarded-For the client
+    # sent and writes the real address, so trust exactly one hop of it.
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
 
     limiter.init_app(app)
 
@@ -363,6 +421,11 @@ def create_app():
             db.close()
 
     register_admin_settings_routes(app, SETTINGS_SCHEMA, get_settings_db, _verify_admin_token, SETTINGS_DEFAULTS)
+
+    # Host agreements with other CList hosts (draft docs/host-agreements.md).
+    from host_agreements import init_hosts_db, register_host_agreements
+    init_hosts_db()
+    register_host_agreements(app, _host_settings, _verify_admin_token)
 
     @app.after_request
     def _regenerate_defaults_js(response):

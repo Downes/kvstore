@@ -85,6 +85,33 @@ Spec: /srv/www/clist.mooc.ca/docs/service-authentication.md. Progress:
 - Tests: `tests/test_issuer.py` (unittest), run in a throwaway container — see the
   file header for the command. Never point `DATA_DIR` at the live volume.
 
+## Host agreements (DRAFT, stage 4 H2, added 2026-12-31)
+Draft: /srv/www/clist.mooc.ca/docs/host-agreements.md (§5.3; NOT yet part of the
+spec — never fold it into service-authentication.md without agreement). Code:
+`host_agreements.py`, registered from `create_app()`.
+- `GET /.well-known/clist-service.json` — this issuer's host document: `name`
+  (admin setting `HOST_NAME`, falling back to the ISSUER_URL hostname),
+  `requestEndpoint`, `services` (the `DEFAULT_*` service URLs mapped to CList
+  account types by `HOST_SERVICE_TYPES` in app.py — https only; proxyp, server
+  status, LaTeX, Discord excluded), `accepts`, `acceptedBy`. Public, ACAO `*`.
+- `POST /hosts/requests` — signed `application/jwt` request from another host;
+  limits 10/hour per address, 60/hour total, 50 pending. Repeat requests from a
+  pending issuer update name/message (expiry kept) and answer 202 exactly like
+  a first or declined request, so a decline stays silent.
+- Admin (same admin check as /admin/settings): `GET /admin/hosts`,
+  `GET /admin/hosts/inspect?issuer=`, `POST /admin/hosts/approve|decline|send|recheck`,
+  `POST`/`DELETE /admin/hosts/accepts`. Nothing changes `accepts` without an admin.
+- `acceptedBy` is rebuilt in a background thread at most daily (lazily, when the
+  document or admin list is read): only hosts we accept or asked are checked, and
+  only their services whose own service-auth entry is `open` or lists both that
+  host and us are kept.
+- State: `/data/_hosts.db` (separate from `_settings.db`).
+- Outbound fetches/POSTs go through clist-kvstore-auth's safe_fetch (§8 rules).
+  `_post_jwt` uses its private helpers; a public safe-POST helper is planned (H4).
+- New dependency: `clist-kvstore-auth` (pinned SHA in requirements.txt).
+- Tests: `tests/test_host_agreements.py`, same throwaway-container command as
+  test_issuer.py plus the shared checkout and docs mounts in its header.
+
 ## KV values
 All values are AES-GCM encrypted client-side with encKey before being sent.
 Server stores and returns opaque ciphertext blobs.
@@ -95,7 +122,14 @@ Tables: users (id, username, auth_hash, api_token_hash, token_expires, did_docum
 key_values (id, key, value), revoked_tokens (token_hash, expires).
 
 ## Language & Runtime
-Python 3.11 / Flask / Gunicorn (1 worker).
+Python 3.11 / Flask / Gunicorn (1 worker, 4 threads since 2026-12-31). Keep one
+worker: rate limits and the host re-check lock are in memory. Threads keep one
+slow outbound fetch from stalling everything. The old `/api/discussions` route in
+routes.py rewrites `discussions.json` without a lock — unused (CList uses
+discussions.mooc.ca), so not fixed.
+
+`.dockerignore` (2026-12-31) keeps `.env`, `migration_*.json`, `*.db` and `.git`
+out of the image; `.env` reaches the container only via compose `env_file`.
 
 ## Environment variables (.env)
 - SECRET_KEY  — Flask secret key. Optional since 2026-12-22: if unset, `Config.validate()`
@@ -191,6 +225,12 @@ app-wide table; every other table here is per-user (see Database section above).
 ## Rate limiting
 - /auth/login: 10/min (flask-limiter, in-memory)
 - /auth/register: 5/hour (flask-limiter, in-memory)
+- Per-address limits key on the real client since 2026-12-31: `create_app()` wraps
+  the app in `ProxyFix(x_for=1)`. That is right only because Caddy (no
+  `trusted_proxies`) overwrites any client-sent X-Forwarded-For. Before this,
+  every limit keyed on Caddy's container address, i.e. one shared bucket. A
+  container on the `web` network calling kvstore:5000 directly can set its own
+  X-Forwarded-For.
 
 ## History
 - v0.1: Original Flask app with HTML UI, JWT tokens, server-stored passphrase (insecure)

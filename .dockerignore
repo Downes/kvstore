@@ -1,0 +1,10 @@
+# Keep secrets and local data out of the image. .env reaches the container
+# through docker-compose's env_file, never through the build.
+.env
+migration_decrypted.json
+migration_export.json
+*.db
+*.log
+.git
+__pycache__/
+*.pyc

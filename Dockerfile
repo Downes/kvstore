@@ -12,4 +12,7 @@ VOLUME ["/data"]
 
 EXPOSE 5000
 
-CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "1", "--timeout", "30", "wsgi:application"]
+# One worker, because rate limits and the host re-check lock live in memory;
+# several threads, so one slow outbound fetch (host agreements, issuer keys)
+# can't stall every other request.
+CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "1", "--threads", "4", "--timeout", "30", "wsgi:application"]

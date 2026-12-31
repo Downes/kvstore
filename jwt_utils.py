@@ -114,6 +114,14 @@ def issue_service_token(username: str, issuer_url: str, audience: str,
     return token, SERVICE_TOKEN_LIFETIME
 
 
+def sign_host_request(claims: dict, typ: str) -> str:
+    """Sign a host-agreement request with this issuer's key (draft
+    docs/host-agreements.md §5.3.2), so the receiving host can verify it
+    against our published JWKS. The typ keeps it from passing as any token."""
+    return jwt.encode(claims, _private_key, algorithm='ES256',
+                      headers={'kid': _kid, 'typ': typ})
+
+
 def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 

@@ -1,4 +1,5 @@
 bcrypt==4.2.1
+clist-kvstore-auth @ https://github.com/Downes/clist-kvstore-auth/archive/444bdd301d97744a717aeb6095beaf34d6ce29d2.tar.gz
 clist-server-admin @ https://github.com/Downes/clist-server-admin/archive/11b2b50ea19e74ea27fbf1223cd3914b5a8dca56.tar.gz
 cryptography==43.0.3
 Flask==3.0.3
